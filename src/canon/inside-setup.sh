@@ -1,5 +1,7 @@
 rsync -a --chown=root:root "$src_dir/inside-setup" "$os_root"
 
+rsync -a --chown=root:root "$src_root/mate-admin-tools-4all" "$os_root/inside-setup/0"
+
 machine_name=build-$(python3 "$src_root/gen-id.py")
 
 systemd-run systemd-nspawn -b -D "$os_root" --machine="$machine_name"
