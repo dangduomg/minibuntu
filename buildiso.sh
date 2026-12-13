@@ -10,23 +10,25 @@ set -euo pipefail
 variant=$1
 
 project_root=$(dirname "$(realpath "$0")")
-src_dir=$project_root/src
-build_dir=$project_root/build/$variant
+src_root=$project_root/src
+src_dir=$src_root/$variant
+build_root=$project_root/build
+build_dir=$build_root/$variant
 image_dir=$build_dir/image
 os_root=$build_dir/root
 
 iso_name="minibuntu-$variant-$(date +%Y.%m.%d.%H.%M.%S).iso"
 
+mkdir -p "$image_dir"/{casper,isolinux}
+cp -r "$os_root/image"/* "$os_root/image"/.* "$image_dir"
 
-mkdir -p "$image_dir"/{.disk,casper,isolinux,install}
-
-cp "$os_root/boot/vmlinuz-6.8.0-31-generic" "$image_dir/casper/vmlinuz"
-cp "$os_root/boot/initrd.img-6.8.0-31-generic" "$image_dir/casper/initrd"
+rsync -L "$os_root/boot/vmlinuz" "$image_dir/casper/vmlinuz"
+rsync -L "$os_root/boot/initrd.img" "$image_dir/casper/initrd"
 
 touch "$image_dir/ubuntu"
 
 
-python3 "$src_dir/generate-grub.py" "$variant" > "$image_dir/isolinux/grub.cfg"
+python3 "$src_root/generate-grub.py" "$variant" > "$image_dir/isolinux/grub.cfg"
 
 pushd "$image_dir"
 
@@ -78,7 +80,7 @@ printf "$(du -sx --block-size=1 "$os_root" | cut -f1)" \
 
 pushd "$image_dir"
 
-mkdir -p "$build_dir/isos"
+mkdir -p "$build_root/iso"
 
 xorriso \
    -as mkisofs \
@@ -86,7 +88,7 @@ xorriso \
    -full-iso9660-filenames \
    -J -J -joliet-long \
    -volid UBNETINST \
-   -output "$build_dir/isos/$iso_name" \
+   -output "$build_root/iso/$iso_name" \
    -eltorito-boot isolinux/bios.img \
      -no-emul-boot \
      -boot-load-size 4 \
