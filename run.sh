@@ -1,44 +1,19 @@
 #!/bin/bash
 
-if [[ $EUID -ne 0 ]]; then
-    echo 'This script should be run as root.'
-    exit 1
-fi
+source "$(dirname $(realpath "$0"))/prologue.sh"
 
-set -euo pipefail
+merge=$1
 
-variant=$1
+id=$(python3 "$lib_dir/gen-id.py")
 
-project_root=$(dirname "$(realpath "$0")")
-src_root=$project_root/src
-src_dir=$src_root/$variant
-build_dir=$project_root/build/$variant
-os_root=$build_dir/root
-overlay_dir=$build_dir/overlay
-merged_root=$overlay_dir/merged
+run_dir=$temp_dir/run-$id
+mkdir -p "$run_dir"/{upper,work,merged}
 
-machine_tag=$(python3 "$src_root/gen-id.py")
+mount -t overlay overlay \
+    -o lowerdir="$build_dir/modules/test-user:$build_dir/modules/xrdp:$build_dir/merges/$merge" \
+    -o upperdir="$run_dir/upper",workdir="$run_dir/work" \
+    "$run_dir/merged"
 
-# create overlay filesystem
-if ! findmnt "$merged_root"; then
-    mount -t overlay "overlay-$machine_tag" \
-        -o "lowerdir=$os_root" \
-        -o "upperdir=$overlay_dir/upper" \
-        -o "workdir=$overlay_dir/work" \
-        "$merged_root"
-fi
+systemd-run systemd-nspawn -b -D "$run_dir/merged" --machine="run-$id"
 
-systemd-nspawn -D "$merged_root" \
-    --machine="run-$(python3 "$src_root/gen-id.py")" \
-    --as-pid2 /bin/bash -c "
-        if ! grep -q '^user:' /etc/passwd; then
-            useradd -m -s /bin/bash user
-            usermod -aG sudo user
-            passwd -d user
-            echo 'User "user" is now created with no password and sudo rights'
-        fi
-    "
-
-systemd-run systemd-nspawn -b -D "$merged_root" --machine="run-$machine_tag"
-
-echo "The virtual container is now running with machine name run-$machine_tag"
+echo "The virtual container is now running with machine name run-$id"

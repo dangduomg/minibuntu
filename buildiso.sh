@@ -1,40 +1,32 @@
 #!/bin/bash
 
-if [[ $EUID -ne 0 ]]; then
-   echo 'run this script as root'
-   exit 1
-fi
+source "$(dirname $(realpath "$0"))/prologue.sh"
 
-set -euo pipefail
+merge=$1
 
-variant=$1
+id=$(python3 $lib_dir/gen-id.py)
+my_build_dir=$build_dir/merges/$merge
+image_dir=$build_dir/temp/image-$id
+iso_dir=$build_dir/isos
 
-project_root=$(dirname "$(realpath "$0")")
-src_root=$project_root/src
-src_dir=$src_root/$variant
-build_root=$project_root/build
-build_dir=$build_root/$variant
-image_dir=$build_dir/image
-os_root=$build_dir/root
+iso_name="minibuntu-$merge-$(date +%Y.%m.%d.%H.%M.%S).iso"
 
-iso_name="minibuntu-$variant-$(date +%Y.%m.%d.%H.%M.%S).iso"
+mkdir -p "$image_dir"/{casper,isolinux} "$iso_dir"
+cp -r "$my_build_dir/image"/* "$my_build_dir/image"/.* "$image_dir"
 
-mkdir -p "$image_dir"/{casper,isolinux}
-cp -r "$os_root/image"/* "$os_root/image"/.* "$image_dir"
-
-rsync -L "$os_root/boot/vmlinuz" "$image_dir/casper/vmlinuz"
-rsync -L "$os_root/boot/initrd.img" "$image_dir/casper/initrd"
+rsync -L "$my_build_dir/boot/vmlinuz" "$image_dir/casper/vmlinuz"
+rsync -L "$my_build_dir/boot/initrd.img" "$image_dir/casper/initrd"
 
 touch "$image_dir/ubuntu"
 
 
-python3 "$src_root/generate-grub.py" "$variant" > "$image_dir/isolinux/grub.cfg"
+python3 "$lib_dir/generate-grub.py" "$merge" > "$image_dir/isolinux/grub.cfg"
 
 pushd "$image_dir"
 
-cp "$os_root/usr/lib/shim/shimx64.efi.signed.previous" isolinux/bootx64.efi
-cp "$os_root/usr/lib/shim/mmx64.efi" isolinux/mmx64.efi
-cp "$os_root/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" isolinux/grubx64.efi
+cp "$my_build_dir/usr/lib/shim/shimx64.efi.signed.previous" isolinux/bootx64.efi
+cp "$my_build_dir/usr/lib/shim/mmx64.efi" isolinux/mmx64.efi
+cp "$my_build_dir/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" isolinux/grubx64.efi
 
 (
     cd isolinux && \
@@ -56,7 +48,7 @@ grub-mkstandalone \
     --fonts="" \
     boot/grub/grub.cfg=isolinux/grub.cfg
 
-cat "$os_root/usr/lib/grub/i386-pc/cdboot.img" isolinux/core.img \
+cat "$my_build_dir/usr/lib/grub/i386-pc/cdboot.img" isolinux/core.img \
     > isolinux/bios.img
 
 find . -type f -print0 | xargs -0 md5sum | grep -v -e 'isolinux' \
@@ -64,7 +56,7 @@ find . -type f -print0 | xargs -0 md5sum | grep -v -e 'isolinux' \
 
 popd
 
-mksquashfs "$os_root" "$image_dir/casper/filesystem.squashfs" \
+mksquashfs "$my_build_dir" "$image_dir/casper/filesystem.squashfs" \
    -noappend -no-duplicates -no-recovery \
    -wildcards \
    -comp xz -b 1M -Xdict-size 100% \
@@ -75,27 +67,25 @@ mksquashfs "$os_root" "$image_dir/casper/filesystem.squashfs" \
    -e "tmp/.*" \
    -e "swapfile"
 
-printf "$(du -sx --block-size=1 "$os_root" | cut -f1)" \
+printf "$(du -sx --block-size=1 "$my_build_dir" | cut -f1)" \
     > "$image_dir/casper/filesystem.size"
 
 pushd "$image_dir"
-
-mkdir -p "$build_root/iso"
 
 xorriso \
    -as mkisofs \
    -iso-level 3 \
    -full-iso9660-filenames \
    -J -J -joliet-long \
-   -volid UBNETINST \
-   -output "$build_root/iso/$iso_name" \
+   -volid MINIBUNTU \
+   -output "$iso_dir/$iso_name" \
    -eltorito-boot isolinux/bios.img \
      -no-emul-boot \
      -boot-load-size 4 \
      -boot-info-table \
      --eltorito-catalog boot.catalog \
      --grub2-boot-info \
-     --grub2-mbr "$os_root/usr/lib/grub/i386-pc/boot_hybrid.img" \
+     --grub2-mbr "$my_build_dir/usr/lib/grub/i386-pc/boot_hybrid.img" \
      -partition_offset 16 \
      --mbr-force-bootable \
    -eltorito-alt-boot \
